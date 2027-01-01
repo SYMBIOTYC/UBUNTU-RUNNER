@@ -82,8 +82,9 @@ The tests cover session polling, explicit stop requests, terminal states and fai
 - [x] Organization-owned, non-fork repository created.
 - [x] Canonical desktop workflow and lifecycle tests copied from the verified prototype.
 - [x] Separate PR smoke workflow without OIDC.
-- [ ] First push-triggered desktop smoke passes.
-- [ ] Broker accepts OIDC from this exact repository/workflow identity.
+- [x] Push-triggered desktop smoke passed: [run #53120393660](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/actions/runs/53120393660).
+- [x] No-OIDC PR smoke passed: [run #53120393665](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/actions/runs/53120393665).
+- [x] Broker accepted this exact repository/workflow OIDC identity; claim, CORS and public-create-disabled checks passed in [run #53120545622](https://github.com/SYMBIOTYC/UBUNTU-RUNNER/actions/runs/53120545622).
 - [ ] First real `schedule` event observed on default branch.
 - [ ] Five-minute queue polling cadence observed over multiple intervals.
 - [ ] Website-to-session create/view/stop E2E completed after public admission controls are implemented.
