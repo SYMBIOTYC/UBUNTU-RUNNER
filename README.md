@@ -88,3 +88,14 @@ The tests cover session polling, explicit stop requests, terminal states and fai
 - [ ] First real `schedule` event observed on default branch.
 - [ ] Five-minute queue polling cadence observed over multiple intervals.
 - [ ] Website-to-session create/view/stop E2E completed after public admission controls are implemented.
+
+
+## Persistent Ubuntu host boundary
+
+This repository's GitHub-hosted Ubuntu 24.04 desktop is **ephemeral**. Its XFCE, Chromium, VNC/noVNC and process tree exist only for the duration of a workflow job. The job artifacts are diagnostics, not a resumable desktop.
+
+A user's persistent Ubuntu server/desktop is a different machine and lifecycle, managed by [SYMBIOTYC/UBUNTU-TIME](https://github.com/SYMBIOTYC/UBUNTU-TIME) and the Cloud-Compute Worker Registry. The Runner only executes CI and bounded control-plane work.
+
+**Runner A → B → C replacement must not touch the user's Ubuntu host:** no reboot, process kill, desktop restart, profile/volume deletion, database/container restart, Tunnel change or user integration reset. The host owns those services through systemd/container orchestration. Its heartbeat/lease health never authorizes a Runner to stop user workloads.
+
+Current Runner workflow does not yet dispatch authenticated host tasks. Do not use the ephemeral desktop as a customer persistent VM and do not expose its loopback VNC/noVNC endpoint publicly. See the [UBUNTU-TIME continuity architecture](https://github.com/SYMBIOTYC/UBUNTU-TIME/blob/feature/ubuntu-time-host-agent/docs/session-continuity-architecture.md).
