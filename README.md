@@ -98,4 +98,4 @@ A user's persistent Ubuntu server/desktop is a different machine and lifecycle, 
 
 **Runner A → B → C replacement must not touch the user's Ubuntu host:** no reboot, process kill, desktop restart, profile/volume deletion, database/container restart, Tunnel change or user integration reset. The host owns those services through systemd/container orchestration. Its heartbeat/lease health never authorizes a Runner to stop user workloads.
 
-Current Runner workflow does not yet dispatch authenticated host tasks. Do not use the ephemeral desktop as a customer persistent VM and do not expose its loopback VNC/noVNC endpoint publicly. See the [UBUNTU-TIME continuity architecture](https://github.com/SYMBIOTYC/UBUNTU-TIME/blob/feature/ubuntu-time-host-agent/docs/session-continuity-architecture.md).
+Current Runner workflow does not yet dispatch authenticated host tasks. Do not use the ephemeral desktop as a customer persistent VM and do not expose its loopback VNC/noVNC endpoint publicly. See the [UBUNTU-TIME continuity architecture](https://github.com/SYMBIOTYC/UBUNTU-TIME/blob/main/docs/session-continuity-architecture.md).
