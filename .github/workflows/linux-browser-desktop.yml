@@ -73,7 +73,7 @@ jobs:
           echo "OIDC-only test session seeded with a 10-minute TTL."
       - name: Claim queued browser session
         id: claim
-        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true && inputs.session_test != true) }}
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true && inputs.session_test != true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[oidc-probe]')) }}
         env:
           BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
@@ -96,7 +96,7 @@ jobs:
           session_id=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);process.stdout.write(x.session?.id||"")})' <<<"$claim_json")
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
       - name: Verify deployed Broker heartbeat OIDC, CORS and creation gate
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[oidc-probe]')) }}
         env:
           BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
