@@ -188,16 +188,24 @@ jobs:
       - name: Connect desktop through Cloudflare Access
         if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         env:
-          TUNNEL_TOKEN: ${{ secrets.SYMBIOTYC_DESKTOP_TUNNEL_TOKEN }}
+          BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$TUNNEL_TOKEN" || { echo "Cloudflare Tunnel credential is not configured."; exit 1; }
+          if [[ -z "$BROKER_URL" ]]; then
+            echo "Session Broker URL is not configured."
+            exit 1
+          fi
+          token_json=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-desktop-tunnel-token")
+          oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
+          tunnel_json=$(curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/tunnel-token" -H "Authorization: Bearer $oidc_token")
+          TUNNEL_TOKEN=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.ok||typeof x.token!=="string"||!x.token)process.exit(1);process.stdout.write(x.token)})' <<<"$tunnel_json")
+          test -n "$TUNNEL_TOKEN"
           echo "::add-mask::$TUNNEL_TOKEN"
           nohup env TUNNEL_TOKEN="$TUNNEL_TOKEN" cloudflared tunnel --no-autoupdate --loglevel info --metrics 127.0.0.1:2000 run >/tmp/cloudflared.log 2>&1 </dev/null &
           tunnel_pid=$!
           echo "$tunnel_pid" >/tmp/cloudflared.pid
-          unset TUNNEL_TOKEN
+          unset TUNNEL_TOKEN tunnel_json token_json oidc_token
           for attempt in $(seq 1 45); do
             if curl -fsS --max-time 2 http://127.0.0.1:2000/ready >/dev/null 2>&1; then
               echo "Cloudflare Tunnel is connected; the desktop remains behind Access."
