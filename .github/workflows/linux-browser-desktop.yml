@@ -31,7 +31,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: linux-browser-desktop-${{ github.ref }}-${{ github.event_name }}
+  group: linux-browser-desktop-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -174,6 +174,45 @@ jobs:
             sleep 1
           done
           echo "XFCE, Xvfb, x11vnc and noVNC started on loopback."
+      - name: Install Cloudflare Tunnel connector
+        if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mkdir -p --mode=0755 /usr/share/keyrings
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y cloudflared
+          cloudflared --version
+      - name: Connect desktop through Cloudflare Access
+        if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
+        env:
+          TUNNEL_TOKEN: ${{ secrets.SYMBIOTYC_DESKTOP_TUNNEL_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$TUNNEL_TOKEN" || { echo "Cloudflare Tunnel credential is not configured."; exit 1; }
+          echo "::add-mask::$TUNNEL_TOKEN"
+          nohup env TUNNEL_TOKEN="$TUNNEL_TOKEN" cloudflared tunnel --no-autoupdate --loglevel info --metrics 127.0.0.1:2000 run >/tmp/cloudflared.log 2>&1 </dev/null &
+          tunnel_pid=$!
+          echo "$tunnel_pid" >/tmp/cloudflared.pid
+          unset TUNNEL_TOKEN
+          for attempt in $(seq 1 45); do
+            if curl -fsS --max-time 2 http://127.0.0.1:2000/ready >/dev/null 2>&1; then
+              echo "Cloudflare Tunnel is connected; the desktop remains behind Access."
+              exit 0
+            fi
+            if ! kill -0 "$tunnel_pid" 2>/dev/null; then
+              echo "Cloudflare Tunnel connector exited before becoming ready."
+              tail -n 25 /tmp/cloudflared.log || true
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "Cloudflare Tunnel did not become ready within 90 seconds."
+          tail -n 25 /tmp/cloudflared.log || true
+          exit 1
       - name: Broker heartbeat (running)
         if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         env:
@@ -287,7 +326,8 @@ jobs:
           set -euo pipefail
           curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null
           ss -ltn | grep -E '127\.0\.0\.1:(5900|6080)'
-          echo "VNC and noVNC listener checks passed."
+          curl -fsS --max-time 3 http://127.0.0.1:2000/ready >/dev/null
+          echo "VNC, noVNC and Cloudflare Tunnel readiness checks passed."
       - name: Broker heartbeat (failed)
         if: ${{ always() && (steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '') && (failure() || cancelled()) }}
         env:
@@ -300,6 +340,21 @@ jobs:
           oidc_token=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value))' <<<"$token_json")
           jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"failed"}' > /tmp/session-heartbeat.json
           curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
+      - name: Stop Cloudflare Tunnel connector
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f /tmp/cloudflared.pid ]]; then
+            tunnel_pid=$(cat /tmp/cloudflared.pid)
+            kill "$tunnel_pid" 2>/dev/null || true
+            for attempt in $(seq 1 10); do
+              kill -0 "$tunnel_pid" 2>/dev/null || break
+              sleep 1
+            done
+            rm -f /tmp/cloudflared.pid
+          fi
+          echo "Cloudflare Tunnel connector cleanup finished."
       - name: Upload desktop evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -312,5 +367,6 @@ jobs:
             /tmp/xfce.log
             /tmp/x11vnc.log
             /tmp/websockify.log
+            /tmp/cloudflared.log
           if-no-files-found: warn
           retention-days: 3
