@@ -15,10 +15,6 @@ on:
     - cron: "4-59/5 * * * *"
   workflow_dispatch:
     inputs:
-      session_id:
-        description: Broker-issued browser session UUID
-        required: false
-        type: string
       oidc_probe:
         description: Verify Broker OIDC claim and exit without launching a desktop if the queue is empty
         required: false
@@ -41,7 +37,7 @@ concurrency:
 jobs:
   desktop-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 360
     steps:
       - name: Checkout runner source
         uses: actions/checkout@v4
@@ -69,11 +65,12 @@ jobs:
           fi
           session_id=$(jq -er '.session.id' /tmp/broker-test-seed.json)
           [[ "$session_id" =~ ^[0-9a-fA-F-]{36}$ ]]
+          echo "::add-mask::$session_id"
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
           echo "OIDC-only test session seeded with a 10-minute TTL."
       - name: Claim queued browser session
         id: claim
-        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true && inputs.session_test != true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[oidc-probe]')) }}
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.oidc_probe != true && inputs.session_test != true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[oidc-probe]')) }}
         env:
           BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
@@ -94,6 +91,7 @@ jobs:
           fi
           claim_json=$(cat /tmp/broker-claim.json)
           session_id=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);process.stdout.write(x.session?.id||"")})' <<<"$claim_json")
+          echo "::add-mask::$session_id"
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
       - name: Verify deployed Broker heartbeat OIDC, CORS and creation gate
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[oidc-probe]')) }}
@@ -139,19 +137,19 @@ jobs:
           echo "Broker public session creation remains disabled."
 
       - name: Install desktop and VNC stack
-        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
+        if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xvfb xfce4 xfce4-terminal dbus-x11 x11vnc novnc websockify \
             imagemagick curl xdotool
       - name: Install Playwright Chromium
-        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
+        if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
       - name: Start virtual Linux desktop
-        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
+        if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -175,9 +173,9 @@ jobs:
           done
           echo "XFCE, Xvfb, x11vnc and noVNC started on loopback."
       - name: Broker heartbeat (running)
-        if: ${{ github.event.inputs.session_id != '' || steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
+        if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         env:
-          SESSION_ID: ${{ github.event.inputs.session_id || steps.testseed.outputs.session_id || steps.claim.outputs.session_id }}
+          SESSION_ID: ${{ steps.testseed.outputs.session_id || steps.claim.outputs.session_id }}
           BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
         run: |
@@ -189,10 +187,10 @@ jobs:
           jq -n --argjson runId "$GITHUB_RUN_ID" '{runId:$runId,state:"running"}' > /tmp/session-heartbeat.json
           curl -fsS -X POST "$BROKER_URL/v1/browser-sessions/$SESSION_ID/heartbeat" -H "Authorization: Bearer $oidc_token" -H "Content-Type: application/json" --data-binary @/tmp/session-heartbeat.json
       - name: Open Chromium in the desktop and capture screenshots
-        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
+        if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         id: desktop
         env:
-          SESSION_ID: ${{ github.event.inputs.session_id || steps.testseed.outputs.session_id || steps.claim.outputs.session_id }}
+          SESSION_ID: ${{ steps.testseed.outputs.session_id || steps.claim.outputs.session_id }}
           BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
           SESSION_TEST_MODE: ${{ inputs.session_test }}
         shell: bash
@@ -281,7 +279,7 @@ jobs:
           test -s linux-desktop.png
       - name: Verify VNC and noVNC listeners
         id: verify
-        if: ${{ (github.event_name != 'schedule' && !(github.event_name == 'workflow_dispatch' && inputs.oidc_probe == true)) || steps.claim.outputs.session_id != '' }}
+        if: ${{ steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -289,9 +287,9 @@ jobs:
           ss -ltn | grep -E '127\.0\.0\.1:(5900|6080)'
           echo "VNC and noVNC listener checks passed."
       - name: Broker heartbeat (failed)
-        if: ${{ always() && (github.event.inputs.session_id != '' || steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '') && (failure() || cancelled()) }}
+        if: ${{ always() && (steps.testseed.outputs.session_id != '' || steps.claim.outputs.session_id != '') && (failure() || cancelled()) }}
         env:
-          SESSION_ID: ${{ github.event.inputs.session_id || steps.testseed.outputs.session_id || steps.claim.outputs.session_id }}
+          SESSION_ID: ${{ steps.testseed.outputs.session_id || steps.claim.outputs.session_id }}
           BROKER_URL: "${{ vars.SESSION_BROKER_URL || 'https://symbiotyc-browser-session-broker.vladyslavchaplygin.workers.dev' }}"
         shell: bash
         run: |
