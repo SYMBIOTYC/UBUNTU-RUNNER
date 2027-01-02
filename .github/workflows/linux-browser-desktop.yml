@@ -66,6 +66,7 @@ jobs:
           session_id=$(jq -er '.session.id' /tmp/broker-test-seed.json)
           [[ "$session_id" =~ ^[0-9a-fA-F-]{36}$ ]]
           echo "::add-mask::$session_id"
+          echo "::add-mask::$session_id"
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
           echo "OIDC-only test session seeded with a 10-minute TTL."
       - name: Claim queued browser session
@@ -91,6 +92,7 @@ jobs:
           fi
           claim_json=$(cat /tmp/broker-claim.json)
           session_id=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);process.stdout.write(x.session?.id||"")})' <<<"$claim_json")
+          echo "::add-mask::$session_id"
           echo "::add-mask::$session_id"
           echo "session_id=$session_id" >> "$GITHUB_OUTPUT"
       - name: Verify deployed Broker heartbeat OIDC, CORS and creation gate
